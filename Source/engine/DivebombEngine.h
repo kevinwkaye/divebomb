@@ -148,6 +148,13 @@ public:
 
             updateControl (p, len);
             const Plan plan = makePlan (p);
+            // 0.x: Auto anchors the lows only while the pitch goes up. Going down (the drop, a
+            // detune or a treadle heel-down), the lows are the point: anchored, a bass's low
+            // notes stayed where they were. On anchors always, as before.
+            bool goingDown = false;
+            for (int v = 0; v < kVoices; ++v) if (plan.gain[v] > 0.0f && plan.semis[v] < -0.05f) goingDown = true;
+            const float anchorTarget = anchorOn && (p.anchor == 1 || ! goingDown) ? 1.0f : 0.0f;
+            const float anchorStep = 1.0f / (0.03f * (float) sr);
             for (int v = 0; v < kVoices; ++v) voiceGain[(size_t) v].to (plan.gain[v], len);
             const float wetTarget = p.bypass ? 0.0f : 1.0f;
             if (wetTarget != wet.target) wet.to (wetTarget, (int) ((p.bypass && p.trails ? 0.25 : 0.01) * sr));
@@ -190,7 +197,9 @@ public:
                 if (anchorOn)
                 {
                     // the low end stays dry and on time, the shifted signal sits above it
-                    y = anchorOut.high (y) + anchorIn.low (xd);
+                    anchorMix += anchorMix < anchorTarget ? std::min (anchorStep, anchorTarget - anchorMix) : -std::min (anchorStep, anchorMix - anchorTarget);
+                    const float anchored = anchorOut.high (y) + anchorIn.low (xd);
+                    y += anchorMix * (anchored - y);
                 }
                 out[i] = (xd + (y - xd) * w) * outGain;
             }
@@ -543,6 +552,7 @@ private:
     int dmask = 0, dw = 0;
     Crossover anchorIn, anchorOut;
     bool anchorWasOn = false;
+    float anchorMix = 1.0f;   // eases the anchor in and out as the shift changes direction
     Biquad bw[2];
     Rng rng;
 

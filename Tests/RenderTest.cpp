@@ -160,6 +160,28 @@ int main()
         report << buf;
     }
 
+    // Low Anchor on Auto with a bass: anchored going up, not going down (0.1.1). Anchored, an
+    // octave down kept the dry low E where the dropped note should be.
+    {
+        auto lowOf = [] (const std::vector<float>& x, double from, double len)
+        {
+            // energy under 60 Hz: where an octave below an 82 Hz note sits
+            double lp = 0, lp2 = 0, sum = 0; const double a = std::exp (-2.0 * 3.14159265 * 60.0 / SR);
+            const int s0 = (int) (from * SR), n = (int) (len * SR);
+            for (int i = 0; i < s0 + n && i < (int) x.size(); ++i) { lp = x[(size_t) i] + a * (lp - x[(size_t) i]); lp2 = lp + a * (lp2 - lp); if (i >= s0) sum += lp2 * lp2; }
+            return std::sqrt (sum / std::max (1, n));
+        };
+        const auto in = pluck (82.41, 2.0, 0.1, 0.5f);
+        EngineParams down; down.model = ModelBass; down.input = 1; down.setting = 8; down.treadle = 1.0f; down.anchor = 0;
+        EngineParams downOff = down; downOff.anchor = 2;
+        Engine a; a.prepare (SR, 128); Engine b; b.prepare (SR, 128);
+        const double autoLow = lowOf (render (a, down, in), 0.6, 0.6), offLow = lowOf (render (b, downOff, in), 0.6, 0.6);
+        const double dropDb = 20.0 * std::log10 ((autoLow + 1e-12) / (offLow + 1e-12));
+        char buf[160]; std::snprintf (buf, sizeof buf, "Bass input, Low Anchor Auto, 1 OCT DN from 82 Hz: the dropped note's low end %+.1f dB against the anchor off.\n", dropDb);
+        report << buf;
+        if (std::abs (dropDb) > 1.0) fail ("Low Anchor Auto anchors an octave down on bass (" + std::to_string (dropDb) + " dB)");
+    }
+
     // ------------------------------------------------------------------ wet level (DSP lessons)
     int levelChecks = 0;
     for (int m = 0; m < kModels; ++m)
