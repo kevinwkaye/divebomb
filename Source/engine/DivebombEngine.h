@@ -162,7 +162,11 @@ public:
             // Classic lines its grains up with the note's cycles
             const float period = tracker.periodSamples();
             const float minGrain = (float) ((p.model == ModelBass ? 0.006 : 0.0035) * sr);
-            const float grain = period > 0.0f ? period * std::ceil (minGrain / period) : minGrain;
+            // 0.1.2: an even number of cycles. The two taps sit half a grain apart, so with a grain
+            // of one cycle they were half a cycle apart and cancelled the shifted note: every bass
+            // note (and guitar notes under about 285 Hz) came out near the dry pitch with a ring.
+            // Two cycles puts them a whole cycle apart, in step for any interval.
+            const float grain = period > 0.0f ? 2.0f * period * std::ceil (minGrain / (2.0f * period)) : minGrain;
             // ignore jitter under 1.5%: it only roughens the splices. Real mistakes, an octave
             // out, still get through, and they are the original's warble
             if (std::abs (grain - grainSet) > grainSet * 0.015f)

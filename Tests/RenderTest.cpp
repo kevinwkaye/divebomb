@@ -182,6 +182,42 @@ int main()
         if (std::abs (dropDb) > 1.0) fail ("Low Anchor Auto anchors an octave down on bass (" + std::to_string (dropDb) + " dB)");
     }
 
+    // A steady sine, so no dry harmonic can stand in for the shifted note (0.1.2). With one-cycle
+    // grains the two taps sat half a cycle apart and cancelled the shift on every bass note.
+    {
+        auto near = [] (const std::vector<float>& x, double f)
+        {
+            double best = 0;
+            for (double g = f - 2.0; g <= f + 2.0; g += 0.25)
+            {
+                double re = 0, im = 0; const size_t a = x.size() - (size_t) SR;
+                for (size_t i = a; i < x.size(); ++i) { re += x[i] * std::cos (2 * 3.14159265358979 * g * i / SR); im += x[i] * std::sin (2 * 3.14159265358979 * g * i / SR); }
+                best = std::max (best, 2 * std::sqrt (re * re + im * im) / SR);
+            }
+            return best;
+        };
+        report << "\n## Steady notes\n\nA sine held 3 s, Classic, Low Anchor off: the shifted note and what's left at the dry pitch, against 0.30 in.\n\n| Note | 1 OCT UP | dry left | 1 OCT DN | dry left | 5TH UP | dry left |\n| --- | --- | --- | --- | --- | --- | --- |\n";
+        for (double f : { 30.87, 41.2, 55.0, 82.41, 110.0, 220.0, 440.0 })
+        {
+            report << "| " << noteName (f);
+            const int sets[3] = { 1, 8, 2 };
+            const double ratios[3] = { 2.0, 0.5, std::pow (2.0, 7.0 / 12.0) };
+            for (int k = 0; k < 3; ++k)
+            {
+                Engine e; e.prepare (SR, 128);
+                EngineParams p; p.model = ModelBass; p.input = 1; p.setting = sets[k]; p.treadle = 1.0f; p.anchor = 2;
+                std::vector<float> in ((size_t) (3 * SR));
+                for (size_t i = 0; i < in.size(); ++i) in[i] = (float) (0.3 * std::sin (2 * 3.14159265358979 * f * i / SR));
+                const auto out = render (e, p, in);
+                const double got = near (out, f * ratios[k]), dryLeft = near (out, f);
+                char buf[64]; std::snprintf (buf, sizeof buf, " | %.2f | %.2f", got, dryLeft);
+                report << buf;
+                if (got < 0.15 || dryLeft > 0.05) fail (std::string ("steady ") + noteName (f) + " setting " + std::to_string (sets[k]) + ": shifted " + std::to_string (got) + ", dry left " + std::to_string (dryLeft));
+            }
+            report << " |\n";
+        }
+    }
+
     // ------------------------------------------------------------------ wet level (DSP lessons)
     int levelChecks = 0;
     for (int m = 0; m < kModels; ++m)
